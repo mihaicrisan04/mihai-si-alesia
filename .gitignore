@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# generated photo thumbnails (bun run thumbs)
+/public/thumbs/
+
 # production
 /build
 

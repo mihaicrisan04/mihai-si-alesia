@@ -25,6 +25,8 @@ const hoverSpring: Transition = {
 
 interface PolaroidImageProps {
   src: string;
+  /** smaller preview used for the grid thumbnail; src still loads in the zoom */
+  thumbSrc?: string;
   alt: string;
   index: number;
   rotation?: number;
@@ -39,6 +41,7 @@ interface PolaroidImageProps {
 
 export function PolaroidImage({
   src,
+  thumbSrc,
   alt,
   index,
   rotation = 0,
@@ -162,6 +165,16 @@ export function PolaroidImage({
         layoutId={layoutId}
         transition={morphSpring}
         onClick={handleClick}
+        role="button"
+        tabIndex={0}
+        aria-label={`View photo ${index + 1}`}
+        aria-haspopup="dialog"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handleClick();
+          }
+        }}
         className={`polaroid-frame${darkCls}`}
         style={{
           rotate: rotation,
@@ -175,7 +188,7 @@ export function PolaroidImage({
           style={imageAreaStyle}
         >
           <Image
-            src={src}
+            src={thumbSrc ?? src}
             alt={alt}
             fill
             draggable={false}
@@ -238,12 +251,17 @@ export function PolaroidImage({
                   <motion.div
                     layoutId={layoutId}
                     transition={morphSpring}
-                    className={`polaroid-frame--zoomed${darkCls}`}
+                    className={`polaroid-frame--zoomed${darkCls} outline-none`}
                     style={{ width: zoomWidth, cursor: "default" }}
                     initial={{ rotate: rotation }}
                     animate={{ rotate: 0 }}
                     exit={{ rotate: rotation }}
                     onClick={(e) => e.stopPropagation()}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`Photo ${index + 1}`}
+                    tabIndex={-1}
+                    ref={(el) => el?.focus({ preventScroll: true })}
                   >
                     <motion.div
                       layoutId={`${layoutId}-img`}
@@ -251,6 +269,18 @@ export function PolaroidImage({
                       className="polaroid-image-area relative w-full overflow-hidden"
                       style={imageAreaStyle}
                     >
+                      {/* Thumb stays visible underneath while the full-res
+                          image loads on top, so the morph never shows a blank */}
+                      {thumbSrc && thumbSrc !== src && (
+                        <Image
+                          src={thumbSrc}
+                          alt=""
+                          aria-hidden
+                          fill
+                          className={fitCls}
+                          sizes="90vw"
+                        />
+                      )}
                       <Image
                         src={src}
                         alt={alt}

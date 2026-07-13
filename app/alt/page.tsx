@@ -66,6 +66,7 @@ export default function AnalogMemory() {
             >
               <PolaroidImage
                 src={photo.src}
+                thumbSrc={photo.thumb}
                 alt={photo.alt}
                 index={i}
                 rotation={rotations[i % 6]}

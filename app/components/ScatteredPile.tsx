@@ -239,6 +239,7 @@ export function ScatteredPile({ photos, theme }: ScatteredPileProps) {
               >
                 <PolaroidImage
                   src={photo.src}
+                  thumbSrc={photo.thumb}
                   alt={photo.alt}
                   index={i}
                   rotation={l.rotation}
