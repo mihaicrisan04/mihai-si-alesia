@@ -22,8 +22,8 @@ This is a **Next.js 16 photo gallery** (App Router, React 19, TypeScript) presen
 - Next.js 16 with App Router
 - React 19, TypeScript (strict mode)
 - Tailwind CSS v4 (imported via `@import "tailwindcss"` in globals.css)
-- **Motion** library (v12, successor to Framer Motion) for animations
-- Six Google Fonts loaded in layout.tsx (Geist, Cormorant Garamond, DM Sans, Playfair Display, Space Grotesk, Libre Baskerville)
+- **Motion** library (v12, successor to Framer Motion) for animations; layout.tsx wraps the app in `MotionConfig reducedMotion="user"`
+- Fonts loaded in layout.tsx: Geist (base), Cormorant Garamond (/alt), DM Sans (captions/controls), Geist Pixel Circle (/)
 
 ### Key Components
 
@@ -34,7 +34,7 @@ This is a **Next.js 16 photo gallery** (App Router, React 19, TypeScript) presen
 
 ### Utilities
 
-- **`app/lib/photos.ts`** — `getPhotos()` reads all images from `/public` at build time. Returns `Photo[]` with `src` and `alt`. All gallery pages call this.
+- **`app/lib/photos.ts`** — `getPhotos()` reads all images from `/public` at build time. Returns `Photo[]` with `src`, `thumb` (640px preview from `/public/thumbs`, gitignored) and `alt`. All gallery pages call this.
 - **`app/lib/useClickOutside.ts`** / **`app/lib/useScrollLock.ts`** — Custom hooks used by PolaroidImage modal.
 
 ### Design Pages
@@ -50,4 +50,4 @@ This is a **Next.js 16 photo gallery** (App Router, React 19, TypeScript) presen
 
 ### Image Handling
 
-Next.js Image component with `images: { unoptimized: true }` (required for static export). All photos live in `/public` as pre-optimized WebP files.
+Next.js Image component with `images: { unoptimized: true }` (required for static export). All photos live in `/public` as pre-optimized WebP files. `scripts/generate-thumbs.ts` (runs automatically before `dev`/`build`, or via `bun run thumbs`) generates 640px WebP thumbnails into `/public/thumbs` — gallery grids render thumbs, the zoom modal loads the original on demand.
