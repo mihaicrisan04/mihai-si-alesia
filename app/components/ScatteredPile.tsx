@@ -82,25 +82,36 @@ export function ScatteredPile({ photos, theme }: ScatteredPileProps) {
 
   // ASCII art console easter egg
   useEffect(() => {
+
     console.log(
-      `\n%c
-    ██╗      ██████╗  ██╗   ██╗ ███████╗
-    ██║     ██╔═══██╗ ██║   ██║ ██╔════╝
-    ██║     ██║   ██║ ██║   ██║ █████╗
-    ██║     ██║   ██║ ╚██╗ ██╔╝ ██╔══╝
-    ███████╗╚██████╔╝  ╚████╔╝  ███████╗
-    ╚══════╝ ╚═════╝    ╚═══╝   ╚══════╝
-
-         ♥  mihai & alesia  ♥
-
-    you found it. this is the secret.
-    a little message hidden where
-    only the curious would look.
-
-    — built with love, 2025
-`,
+      `\n%c` +
+      `stiu ca probabil nu vei citi asta niciodata, e mai mult un semn pt mine cel din viitor care v-a ajunge \n` ,
       "color: #8b5e5e; font-size: 12px; font-family: monospace; line-height: 1.4;"
     );
+    // console.log(
+    //   `\n%c` +
+    //   `\n` +
+    //   `ti-am mai spus ca-mi place de tine?\n` +
+    //   `daca nu ti-am mai spus o fac acum\n` +
+    //   `nu ma intreba cat timp mi-a luat sa scriu asta, i'm trying my best dar exprimatul emotiilor, mai ales in scris, nu e punctul meu forte\n` +
+    //   `in fine, atat vreau doar: sa stii mereu cat de mult insemni pentru mine si sa nu uiti niciodata asta\n` +
+    //   `\n` +
+    //   `te iubesc\n` +
+    //   `Mihai\n` +
+    //   `13.02.2026\n` +
+    //   `\n`,
+    //   "color: #8b5e5e; font-size: 12px; font-family: monospace; line-height: 1.4;"
+    // );
+
+    // console.log(
+    //   `\n%c` +
+    //   `    __  __\n` +
+    //   `   /  \\/  \\\n` +
+    //   `   \\      /\n` +
+    //   `    \`.  .'\n` +
+    //   `      \\/\n` ,
+    //   "color: #8b5e5e; font-size: 12px; font-family: monospace; line-height: 1.0;"
+    // );
   }, []);
 
   // Secret key sequence: type "mia" within 1s to toggle controls
