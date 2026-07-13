@@ -141,15 +141,9 @@ html {
   background: linear-gradient(165deg, #fefefe 0%, #faf8f5 50%, #f5f2ed 100%);
   padding: 6px 6px 30px;
   border-radius: 2px;
-  /* Individual transform props so they animate independently */
-  rotate: var(--rotation, 0deg);
-  scale: 1;
-  translate: 0 0;
-  transition:
-    scale 2s cubic-bezier(0.08, 0.82, 0.17, 1),
-    translate 2s cubic-bezier(0.08, 0.82, 0.17, 1),
-    box-shadow 2s cubic-bezier(0.08, 0.82, 0.17, 1),
-    opacity 0.15s ease;
+  /* Transforms (rotation, hover lift, zoom morph) are owned by Motion —
+     CSS only transitions the shadow so it stays in step with the lift */
+  transition: box-shadow 0.5s cubic-bezier(0.22, 1, 0.36, 1);
   box-shadow:
     inset 0 0 30px rgba(255, 255, 245, 0.4),
     inset 0 0 1px rgba(0, 0, 0, 0.04),
@@ -167,8 +161,6 @@ html {
 }
 
 .polaroid-frame:hover {
-  scale: 1.03;
-  translate: 0 -6px;
   box-shadow:
     inset 0 0 30px rgba(255, 255, 245, 0.4),
     inset 0 0 1px rgba(0, 0, 0, 0.04),
@@ -182,21 +174,6 @@ html {
 
 .polaroid-image-area {
   box-shadow: inset 0 0 2px rgba(0, 0, 0, 0.08);
-}
-
-/* Frozen thumbnail (kill CSS transitions while modal is open) */
-.polaroid-frame--frozen {
-  transition: none !important;
-  scale: 1 !important;
-  translate: 0 0 !important;
-}
-
-/* Suppress hover transforms during drag */
-.polaroid-frame--dragging,
-.polaroid-frame--dragging:hover {
-  transition: none !important;
-  scale: 1 !important;
-  translate: 0 0 !important;
 }
 
 /* Zoomed polaroid */

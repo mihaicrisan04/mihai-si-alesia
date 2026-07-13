@@ -1,13 +1,27 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, useId } from "react";
 import Image from "next/image";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "motion/react";
-import { useClickOutside } from "@/app/lib/useClickOutside";
+import { motion, AnimatePresence, type Transition } from "motion/react";
 import { useScrollLock } from "@/app/lib/useScrollLock";
 
 let globalDragCounter = 100;
+
+// One spring shared by every layer of the morph (frame, image, caption,
+// rotation) so nothing drifts out of sync mid-animation
+const morphSpring: Transition = {
+  type: "spring",
+  stiffness: 380,
+  damping: 36,
+  mass: 0.9,
+};
+
+const hoverSpring: Transition = {
+  type: "spring",
+  stiffness: 250,
+  damping: 22,
+};
 
 interface PolaroidImageProps {
   src: string;
@@ -23,20 +37,6 @@ interface PolaroidImageProps {
   onZIndexChange?: (z: number) => void;
 }
 
-interface FlipState {
-  zoomStyle: {
-    top: number;
-    left: number;
-    width: number;
-    paddingTop: number;
-    paddingRight: number;
-    paddingBottom: number;
-    paddingLeft: number;
-  };
-  enter: { x: number; y: number; scale: number; rotate: number };
-  exit: { x: number; y: number; scale: number; rotate: number };
-}
-
 export function PolaroidImage({
   src,
   alt,
@@ -50,11 +50,10 @@ export function PolaroidImage({
   draggable = false,
   onZIndexChange,
 }: PolaroidImageProps) {
+  const layoutId = useId();
   const [isOpen, setIsOpen] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
-  const thumbRef = useRef<HTMLDivElement>(null);
-  const zoomedRef = useRef<HTMLDivElement>(null);
-  const flipRef = useRef<FlipState | null>(null);
+  const [zoomWidth, setZoomWidth] = useState(0);
   const [mounted, setMounted] = useState(false);
 
   // Drag state
@@ -74,8 +73,6 @@ export function PolaroidImage({
   }, [draggable]);
 
   const handleClose = useCallback(() => setIsOpen(false), []);
-
-  useClickOutside(zoomedRef, handleClose, isOpen);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -101,7 +98,7 @@ export function PolaroidImage({
     requestAnimationFrame(() => {
       isDraggingRef.current = false;
     });
-    // Keep --dragging class for 150ms after drop to prevent hover "pop"
+    // Keep hover suppressed briefly after drop to prevent a "pop"
     setTimeout(() => {
       setIsDragActive(false);
     }, 150);
@@ -114,75 +111,22 @@ export function PolaroidImage({
       return;
     }
     if (isOpen) return;
-    const el = thumbRef.current;
-    if (!el) return;
 
+    // Only the final size needs computing — the animation itself is fully
+    // handled by the shared layoutId, no position math required
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const isDesktop = vw >= 768;
+    const pad =
+      vw >= 768 ? { top: 14, lr: 14, bot: 52 } : { top: 12, lr: 12, bot: 48 };
     const [aw, ah] = aspect.split("/").map(Number);
 
-    const thumbPad = isDesktop
-      ? { top: 8, lr: 8, bot: 36 }
-      : { top: 6, lr: 6, bot: 30 };
-
-    const hoveredRect = el.getBoundingClientRect();
-
-    // Reverse CSS hover transforms: scale(1.03) translate(0, -6px)
-    // When dragging, hover is suppressed via --dragging class
-    const hoverScale = isDragActive ? 1 : 1.03;
-    const hoverTranslateY = isDragActive ? 0 : -6;
-    const natW = hoveredRect.width / hoverScale;
-    const natCX = hoveredRect.left + hoveredRect.width / 2;
-    const natCY = hoveredRect.top + hoveredRect.height / 2 - hoverTranslateY;
-
-    // Proportional zoom: padding scales with size so transform: scale() is pixel-perfect
-    const thumbImgW = natW - thumbPad.lr * 2;
-    const thumbImgH = thumbImgW * (ah / aw);
-    const thumbTotalH = thumbPad.top + thumbImgH + thumbPad.bot;
-
-    const maxFromImg = (480 * natW) / thumbImgW;
-    const maxFromVW = vw * 0.85;
-    const maxFromVH = (vh * 0.85 * natW) / thumbTotalH;
-    const zoomW = Math.min(maxFromImg, maxFromVW, maxFromVH);
-    const ratio = zoomW / natW;
-
-    const zoomH = thumbTotalH * ratio;
-    const zoomCX = vw / 2;
-    const zoomCY = vh / 2;
-
-    const hovCX = hoveredRect.left + hoveredRect.width / 2;
-    const hovCY = hoveredRect.top + hoveredRect.height / 2;
-
-    flipRef.current = {
-      zoomStyle: {
-        top: (vh - zoomH) / 2,
-        left: (vw - zoomW) / 2,
-        width: zoomW,
-        paddingTop: thumbPad.top * ratio,
-        paddingRight: thumbPad.lr * ratio,
-        paddingBottom: thumbPad.bot * ratio,
-        paddingLeft: thumbPad.lr * ratio,
-      },
-      enter: {
-        x: hovCX - zoomCX,
-        y: hovCY - zoomCY,
-        scale: hoveredRect.width / zoomW,
-        rotate: rotation,
-      },
-      exit: {
-        x: natCX - zoomCX,
-        y: natCY - zoomCY,
-        scale: natW / zoomW,
-        rotate: rotation,
-      },
-    };
-
+    const fromImg = 480 + pad.lr * 2;
+    const fromVW = vw * 0.85;
+    const fromVH = ((vh * 0.85 - pad.top - pad.bot) * aw) / ah + pad.lr * 2;
+    setZoomWidth(Math.min(fromImg, fromVW, fromVH));
     setIsOpen(true);
     setIsLocked(true);
   };
-
-  const flip = flipRef.current;
 
   const isDark = theme === "dark";
   const darkCls = isDark ? " polaroid-dark" : "";
@@ -195,143 +139,130 @@ export function PolaroidImage({
     ? "rgba(10, 8, 6, 0.92)"
     : "rgba(18, 16, 14, 0.88)";
 
-  const frozenCls = isLocked ? " polaroid-frame--frozen" : "";
-  const draggingCls = isDragActive ? " polaroid-frame--dragging" : "";
+  const caption = (
+    <motion.p
+      layoutId={`${layoutId}-cap`}
+      transition={morphSpring}
+      className="mt-2 text-right text-[10px] text-[#a09789] font-[family-name:var(--font-dm-sans)]"
+      style={{ fontVariantNumeric: "tabular-nums" }}
+    >
+      No. {String(index + 1).padStart(3, "0")}
+    </motion.p>
+  );
 
   const thumbnail = (
-    <div
-      ref={thumbRef}
-      onClick={handleClick}
-      className={`polaroid-frame${darkCls}${frozenCls}${draggingCls} cursor-pointer`}
-      style={
-        {
-          "--rotation": `${rotation}deg`,
-          opacity: isOpen ? 0 : 1,
-          pointerEvents: "auto" as const,
-          ...(canDrag ? { cursor: isDragActive ? "grabbing" : "grab" } : {}),
-        } as React.CSSProperties
-      }
+    <motion.div
+      // Hover lift lives here, on a wrapper, so the layoutId element below is
+      // never measured with a transform Motion doesn't control
+      whileHover={isDragActive ? undefined : { scale: 1.03, y: -6 }}
+      transition={hoverSpring}
+      style={{ pointerEvents: "auto" }}
     >
-      <div
-        className="polaroid-image-area relative w-full overflow-hidden"
-        style={imageAreaStyle}
+      <motion.div
+        layoutId={layoutId}
+        transition={morphSpring}
+        onClick={handleClick}
+        className={`polaroid-frame${darkCls}`}
+        style={{
+          rotate: rotation,
+          cursor: canDrag ? (isDragActive ? "grabbing" : "grab") : "zoom-in",
+        }}
       >
-        <Image
-          src={src}
-          alt={alt}
-          fill
-          draggable={false}
-          className={fitCls}
-          sizes={sizes}
-        />
-      </div>
-      <p
-        className="mt-2 text-right text-[10px] text-[#a09789] font-[family-name:var(--font-dm-sans)]"
-        style={{ fontVariantNumeric: "tabular-nums" }}
-      >
-        No. {String(index + 1).padStart(3, "0")}
-      </p>
-    </div>
+        <motion.div
+          layoutId={`${layoutId}-img`}
+          transition={morphSpring}
+          className="polaroid-image-area relative w-full overflow-hidden"
+          style={imageAreaStyle}
+        >
+          <Image
+            src={src}
+            alt={alt}
+            fill
+            draggable={false}
+            className={fitCls}
+            sizes={sizes}
+          />
+        </motion.div>
+        {caption}
+      </motion.div>
+    </motion.div>
   );
 
   return (
     <>
-      {/* Thumbnail — wrapped in motion.div when draggable */}
-      {canDrag ? (
-        <motion.div
-          drag
-          dragMomentum={false}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-          whileDrag={{
-            scale: 1.05,
-          }}
-          transition={{
-            type: "spring",
-            stiffness: 300,
-            damping: 25,
-          }}
-          style={{
-            position: "relative",
-            zIndex: dragZIndex,
-            pointerEvents: "none",
-          }}
-        >
-          {thumbnail}
-        </motion.div>
-      ) : (
-        thumbnail
-      )}
+      {/* Thumbnail — drag toggles via prop; the wrapper must always render,
+          otherwise the layoutId elements remount and get stuck crossfading
+          against their own unmounted ghost */}
+      <motion.div
+        drag={canDrag}
+        dragMomentum={false}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        whileDrag={{ scale: 1.05 }}
+        transition={{ type: "spring", stiffness: 300, damping: 25 }}
+        style={{
+          position: "relative",
+          zIndex: dragZIndex,
+          pointerEvents: "none",
+        }}
+      >
+        {thumbnail}
+      </motion.div>
 
-      {/* Zoomed overlay */}
+      {/* Zoomed overlay — shares layoutId with the thumbnail, so Motion
+          measures the real on-screen boxes and morphs between them */}
       {mounted &&
         createPortal(
           <AnimatePresence onExitComplete={() => setIsLocked(false)}>
-            {isOpen && flip && (
+            {isOpen && (
               <>
-                {/* Backdrop */}
                 <motion.div
                   key={`pb-${index}`}
                   className="fixed inset-0 z-[9998]"
-                  style={{
-                    backgroundColor: backdropColor,
-                    willChange: "opacity",
-                  }}
+                  style={{ backgroundColor: backdropColor }}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{
                     type: "tween",
-                    duration: 0.4,
+                    duration: 0.35,
                     ease: [0.22, 1, 0.36, 1],
                   }}
-                  onClick={handleClose}
                 />
-
-                {/* Zoomed polaroid */}
-                <motion.div
-                  key={`pz-${index}`}
-                  ref={zoomedRef}
-                  className={`fixed z-[9999] polaroid-frame--zoomed${darkCls}`}
-                  style={{
-                    top: flip.zoomStyle.top,
-                    left: flip.zoomStyle.left,
-                    width: flip.zoomStyle.width,
-                    paddingTop: flip.zoomStyle.paddingTop,
-                    paddingRight: flip.zoomStyle.paddingRight,
-                    paddingBottom: flip.zoomStyle.paddingBottom,
-                    paddingLeft: flip.zoomStyle.paddingLeft,
-                    willChange: "transform",
-                  }}
-                  initial={flip.enter}
-                  animate={{ x: 0, y: 0, scale: 1, rotate: 0 }}
-                  exit={flip.exit}
-                  transition={{
-                    type: "tween",
-                    duration: 0.5,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
+                <div
+                  key={`pl-${index}`}
+                  className="fixed inset-0 z-[9999] flex items-center justify-center"
+                  style={{ cursor: "zoom-out" }}
+                  onClick={handleClose}
                 >
-                  <div
-                    className="polaroid-image-area relative w-full overflow-hidden"
-                    style={imageAreaStyle}
+                  <motion.div
+                    layoutId={layoutId}
+                    transition={morphSpring}
+                    className={`polaroid-frame--zoomed${darkCls}`}
+                    style={{ width: zoomWidth, cursor: "default" }}
+                    initial={{ rotate: rotation }}
+                    animate={{ rotate: 0 }}
+                    exit={{ rotate: rotation }}
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <Image
-                      src={src}
-                      alt={alt}
-                      fill
-                      className={fitCls}
-                      sizes="90vw"
-                    />
-                    <div className="polaroid-glare" />
-                  </div>
-                  <p
-                    className="mt-2 text-right text-[10px] text-[#a09789] font-[family-name:var(--font-dm-sans)]"
-                    style={{ fontVariantNumeric: "tabular-nums" }}
-                  >
-                    No. {String(index + 1).padStart(3, "0")}
-                  </p>
-                </motion.div>
+                    <motion.div
+                      layoutId={`${layoutId}-img`}
+                      transition={morphSpring}
+                      className="polaroid-image-area relative w-full overflow-hidden"
+                      style={imageAreaStyle}
+                    >
+                      <Image
+                        src={src}
+                        alt={alt}
+                        fill
+                        className={fitCls}
+                        sizes="90vw"
+                      />
+                      <div className="polaroid-glare" />
+                    </motion.div>
+                    {caption}
+                  </motion.div>
+                </div>
               </>
             )}
           </AnimatePresence>,
