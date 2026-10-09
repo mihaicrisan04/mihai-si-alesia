@@ -33,6 +33,7 @@ async function optimizeImages() {
     totalOriginalSize += originalSize;
 
     await sharp(inputPath)
+      .rotate()
       .resize(MAX_DIMENSION, MAX_DIMENSION, {
         fit: "inside",
         withoutEnlargement: true,
