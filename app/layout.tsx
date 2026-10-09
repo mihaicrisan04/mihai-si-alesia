@@ -25,6 +25,12 @@ const dmSans = DM_Sans({
 export const metadata: Metadata = {
   title: "Mihai & Alesia",
   description: "Our story in pictures",
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: { index: false, follow: false, noimageindex: true },
+  },
 };
 
 export default function RootLayout({
