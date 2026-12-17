@@ -202,7 +202,7 @@ export function ScatteredPile({ photos, mosaic, theme }: ScatteredPileProps) {
 
       {/* Header */}
       <header className="min-h-svh flex flex-col items-center justify-center gap-8 md:gap-10 relative z-30 px-6 py-10">
-        {mosaic && <MosaicHero mosaic={mosaic} />}
+        {mosaic && <MosaicHero mosaic={mosaic} showControls={showControls} />}
         <h1
           className={`text-center lowercase leading-tight animate-fade-in ${mosaic ? "text-xl md:text-3xl" : "text-4xl md:text-6xl lg:text-7xl"}`}
           style={{ color: t.muted }}

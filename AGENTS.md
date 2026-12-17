@@ -30,8 +30,8 @@ This is a **Next.js 16 photo gallery** (App Router, React 19, TypeScript) presen
 - **`app/components/motion.tsx`** — Reusable scroll-triggered animation primitives (FadeInUp, FadeIn, SlideIn, ScaleIn, DrawLine, TextReveal, ScrollProgress, StaggerContainer/StaggerItem). Used across most gallery pages.
 - **`app/components/PolaroidImage.tsx`** — Interactive polaroid card with click-to-zoom modal using FLIP animation, portal rendering, escape/click-outside dismissal. Supports light/dark themes.
 - **`app/components/ScatteredPile.tsx`** — Scattered photo layout using R2 quasirandom sequence for even distribution and splitmix32 PRNG for rotation/scatter. Powers the `/` page.
-- **`app/components/MosaicHero.tsx`** — Hero of `/`: one picture made of all the photos, drawn on a canvas. Tiles are slices of the pre-built mosaic image that rain down into place (click to replay). Timing constants sit at the top of the file.
-- **`app/components/PileControls.tsx`** — Interactive slider panel for tuning ScatteredPile parameters (canvas size, tightness, scatter, rotation, photo size). Hidden by default; toggle by typing "mia" on the keyboard.
+- **`app/components/MosaicHero.tsx`** — Hero of `/`: one picture made of all the photos, drawn on a canvas. Tiles are slices of the pre-built mosaic image that fall along z, from the viewer onto the screen, into place (click to replay). The canvas covers the whole header and photos are released from a ring around the screen and spiral inward like a funnel, leaving the centre mostly clear. Its motion is driven by `MosaicParams` (defaults in `MosaicControls.tsx`).
+- **`app/components/PileControls.tsx`** / **`app/components/MosaicControls.tsx`** — Slider panels for tuning ScatteredPile (top right) and the MosaicHero fall (top left), both built on the generic `SliderPanel.tsx`. Hidden by default; toggle both by typing "mia" on the keyboard.
 
 ### Utilities
 
