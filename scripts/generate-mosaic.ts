@@ -4,7 +4,7 @@ import sharp from "sharp";
 
 // Builds the hero photo mosaic: the TARGET picture redrawn out of every gallery
 // photo in /public plus the mosaic-only photos under /photos (any depth). Writes the finished mosaic into /public/mosaic at several sizes
-// (the hero picks one and slices it into falling tiles) plus meta.json.
+// (the hero picks one and slices it into falling tiles) plus meta.json, which also carries a tiny preview.
 // /photos is local-only, so the output is committed: run `bun run mosaic` by hand.
 
 /** The picture the mosaic forms. Path relative to the project root. */
@@ -16,6 +16,9 @@ const SIG = 4;
 const TILE_SIZES = [16, 24, 32, 64];
 /** Photos are decoded once at this size; must be a multiple of SIG */
 const BASE_PX = Math.max(...TILE_SIZES);
+/** Blur of the loading preview, in tiles, and the tone it is printed in */
+const GHOST_BLUR = 4;
+const GHOST_TINT = "#a08468";
 /** How far a tile's colours are pulled toward its cell (0 = untouched photo, 1 = full match) */
 const TINT = 0.75;
 /** The same photo is discouraged within this many cells of itself */
@@ -184,7 +187,15 @@ async function writeMosaic(tilePx: number) {
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 await Promise.all(TILE_SIZES.map(writeMosaic));
-fs.writeFileSync(outMeta, JSON.stringify({ cols: COLS, rows, widths }));
+// A blurred, sepia hint of the picture: small enough to ship inside the page and show while the mosaic loads
+const ghostPixels = await sharp(imagePath(Math.min(...widths)))
+  .resize(COLS, rows)
+  .blur(GHOST_BLUR)
+  .tint(GHOST_TINT)
+  .webp({ quality: 70 })
+  .toBuffer();
+const ghost = `data:image/webp;base64,${ghostPixels.toString("base64")}`;
+fs.writeFileSync(outMeta, JSON.stringify({ cols: COLS, rows, widths, ghost }));
 
 const used = new Set(chosen).size;
 console.log(`mosaic: ${COLS}x${rows} tiles from ${used}/${tiles.length} photos, most repeated ${Math.max(...uses)}x`);

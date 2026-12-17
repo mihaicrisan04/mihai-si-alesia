@@ -250,6 +250,18 @@ html {
   animation: glareSweep 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
 }
 
+/* The hero's loading state: the photo paper a print develops on */
+.developing-print {
+  opacity: 0;
+  background: #fbf9f5;
+  box-shadow: inset 0 0 0 1px rgba(58, 44, 34, 0.06), 0 12px 40px -18px rgba(58, 44, 34, 0.35);
+  transition: opacity 900ms ease-in-out;
+}
+
+.developing-print[data-developing] {
+  opacity: 1;
+}
+
 @keyframes glareSweep {
   0% {
     transform: translateX(-100%) skewX(-15deg);
