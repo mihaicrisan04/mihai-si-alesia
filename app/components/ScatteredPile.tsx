@@ -207,9 +207,7 @@ export function ScatteredPile({ photos, mosaic, theme }: ScatteredPileProps) {
           className={`text-center lowercase leading-tight animate-fade-in ${mosaic ? "text-xl md:text-3xl" : "text-4xl md:text-6xl lg:text-7xl"}`}
           style={{ color: t.muted }}
         >
-          once it hits the internet,
-          <br />
-          it&apos;s there forever
+          {"love u '2 ('4)y"}
         </h1>
       </header>
 
