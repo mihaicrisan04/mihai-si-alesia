@@ -78,8 +78,11 @@ function startMosaic(
   let firstFalling = 0;
   let startedAt = 0;
   let frame = 0;
+  let measuredLayout = "";
   // The picture's rectangle on the canvas, in device pixels
   const picture = { x: 0, y: 0, width: 0, height: 0 };
+  // The area the release ring is sized to, in device pixels; the canvas itself runs on below it
+  const stage = { width: 0, height: 0 };
 
   const cellLeft = (col: number) => Math.round((col * picture.width) / cols);
   const cellTop = (row: number) => Math.round((row * picture.height) / rows);
@@ -129,8 +132,8 @@ function startMosaic(
     const outY = (drop.row + 0.5) / rows - 0.5;
     const fromCentre = Math.hypot(outX, outY) || 1;
     const ring = params.ringInner + (fromCentre / Math.SQRT1_2) * (params.ringOuter - params.ringInner);
-    const releaseX = (outX / fromCentre) * ring * (canvas.width / 2);
-    const releaseY = (outY / fromCentre) * ring * (canvas.height / 2);
+    const releaseX = (outX / fromCentre) * ring * (stage.width / 2);
+    const releaseY = (outY / fromCentre) * ring * (stage.height / 2);
 
     const towardRelease = (scale - 1) / (1 / (1 - params.releaseHeight) - 1);
     const funnelX = restX - centreX + (releaseX - (restX - centreX)) * towardRelease;
@@ -164,7 +167,7 @@ function startMosaic(
   const drawFinished = () => ctx.drawImage(image, picture.x, picture.y, picture.width, picture.height);
   const isFalling = () => firstFalling < drops.length;
 
-  const render = (now: number) => {
+  const draw = (now: number) => {
     const elapsed = now - startedAt;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -189,7 +192,10 @@ function startMosaic(
       drawLanded(landedCtx, drop, 0, 0);
       drawLanded(ctx, drop, picture.x, picture.y);
     }
+  };
 
+  const render = (now: number) => {
+    draw(now);
     if (isFalling()) frame = requestAnimationFrame(render);
   };
 
@@ -197,8 +203,16 @@ function startMosaic(
     const ratio = pixelRatio();
     const canvasRect = canvas.getBoundingClientRect();
     const boxRect = box.getBoundingClientRect();
+    const stageRect = (canvas.offsetParent ?? canvas).getBoundingClientRect();
+    // Phones fire resize when the address bar hides, without anything here moving
+    const layout = [canvasRect.width, canvasRect.height, boxRect.left - canvasRect.left, boxRect.top - canvasRect.top, boxRect.width, ratio].join();
+    if (layout === measuredLayout) return;
+    measuredLayout = layout;
+
     canvas.width = Math.round(canvasRect.width * ratio);
     canvas.height = Math.round(canvasRect.height * ratio);
+    stage.width = stageRect.width * ratio;
+    stage.height = stageRect.height * ratio;
     picture.x = Math.round((boxRect.left - canvasRect.left) * ratio);
     picture.y = Math.round((boxRect.top - canvasRect.top) * ratio);
     landed.width = picture.width = Math.round(boxRect.width * ratio);
@@ -208,6 +222,8 @@ function startMosaic(
     drops.forEach((drop, i) => {
       if (hasLanded[i]) drawLanded(landedCtx, drop, 0, 0);
     });
+    // Resizing wiped the canvas; repaint now instead of showing an empty frame
+    draw(performance.now());
   };
 
   // The box moves when the window changes even if its own size doesn't
@@ -225,10 +241,15 @@ function startMosaic(
     resize.disconnect();
     window.removeEventListener("resize", measure);
     image.onload = null;
+    // Frees the cache now; Safari is slow to reclaim canvases
+    landed.width = 0;
   };
 }
 
-/** Renders a canvas over its nearest positioned ancestor, so photos can fall in from outside the picture */
+/**
+ * Renders a canvas over its nearest positioned ancestor, so photos can fall in from outside the picture.
+ * The canvas runs on below that ancestor and fades out, so scrolling mid-fall shows no hard edge.
+ */
 export function MosaicHero({ mosaic, showControls = false }: { mosaic: Mosaic; showControls?: boolean }) {
   const boxRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -254,7 +275,7 @@ export function MosaicHero({ mosaic, showControls = false }: { mosaic: Mosaic; s
           width: `min(100%, calc(70svh * ${mosaic.cols / mosaic.rows}))`,
         }}
       />
-      <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-10 h-full w-full" />
+      <canvas ref={canvasRef} className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[calc(100%+30svh)] w-full [mask-image:linear-gradient(to_bottom,#000_calc(100%-30svh),transparent)]" />
       {showControls && (
         <MosaicControls values={params} onChange={setParams} onReplay={() => setReplay((n) => n + 1)} />
       )}
