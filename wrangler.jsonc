@@ -1,0 +1,10 @@
+// Cloudflare hosting while the Vercel project is paused: serves the static export in ./out.
+// Deploy with `bun run build && bunx wrangler deploy`.
+{
+  "name": "mihai-si-alesia",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}

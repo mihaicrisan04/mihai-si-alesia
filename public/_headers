@@ -1,0 +1,9 @@
+# Cloudflare's counterpart of vercel.json: keep the site out of search engines
+/*
+  X-Robots-Tag: noindex, nofollow, noimageindex
+
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/mosaic/*
+  Cache-Control: public, max-age=86400

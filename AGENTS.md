@@ -64,6 +64,10 @@ Next.js Image component with `images: { unoptimized: true }` (required for stati
 4. `bun run mosaic` rebuilds the hero mosaic with the new photos; commit `/public/mosaic`. Mosaic-only photos go in `/photos` instead of `/public`.
 5. Push to `main` — Vercel deploys production from it.
 
+### Cloudflare (temporary)
+
+While the Vercel project is paused the site is also served by a Cloudflare Worker with static assets (`wrangler.jsonc`, serving `./out`). Deploy by hand: `bun run build && bunx wrangler deploy`. `public/_headers` is the Cloudflare counterpart of `vercel.json`; keep the two in sync.
+
 ### Indexing
 
 The site is intentionally hidden from search engines: `robots` metadata in `layout.tsx` plus an `X-Robots-Tag` header in `vercel.json`. Don't add a `robots.txt` `Disallow` — it would stop crawlers from seeing the `noindex`.
