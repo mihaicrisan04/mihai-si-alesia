@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "optimize": "bun run scripts/optimize-images.ts",
-    "thumbs": "bun run scripts/generate-thumbs.ts"
+    "thumbs": "bun run scripts/generate-thumbs.ts",
+    "mosaic": "bun run scripts/generate-mosaic.ts"
   },
   "dependencies": {
     "geist": "^1.7.2",

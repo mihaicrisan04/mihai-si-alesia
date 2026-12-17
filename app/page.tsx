@@ -1,7 +1,7 @@
 import { getPhotos } from "@/app/lib/photos";
+import { getMosaic } from "@/app/lib/mosaic";
 import { ScatteredPile } from "@/app/components/ScatteredPile";
 
 export default function ScatteredPrintsPage() {
-  const photos = getPhotos();
-  return <ScatteredPile photos={photos} theme="light" />;
+  return <ScatteredPile photos={getPhotos()} mosaic={getMosaic()} theme="light" />;
 }

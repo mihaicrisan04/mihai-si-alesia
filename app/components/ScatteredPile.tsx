@@ -4,7 +4,9 @@ import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { PileControls, defaultPileParams, type PileParams } from "@/app/components/PileControls";
 import { PolaroidImage } from "@/app/components/PolaroidImage";
 import { Heart } from "lucide-react";
+import { MosaicHero } from "@/app/components/MosaicHero";
 import type { Photo } from "@/app/lib/photos";
+import type { Mosaic } from "@/app/lib/mosaic";
 
 const themes = {
   light: {
@@ -70,10 +72,11 @@ function photoHashes(index: number, themeOffset: number, seed: number) {
 
 interface ScatteredPileProps {
   photos: Photo[];
+  mosaic?: Mosaic | null;
   theme: "light" | "dark";
 }
 
-export function ScatteredPile({ photos, theme }: ScatteredPileProps) {
+export function ScatteredPile({ photos, mosaic, theme }: ScatteredPileProps) {
   const [params, setParams] = useState<PileParams>({ ...defaultPileParams });
   const [seed, setSeed] = useState(0);
   const [dragZIndices, setDragZIndices] = useState<Record<number, number>>({});
@@ -198,9 +201,10 @@ export function ScatteredPile({ photos, theme }: ScatteredPileProps) {
       {showControls && <PileControls values={params} onChange={setParams} variant={theme} onReshuffle={handleReshuffle} onSaveConfig={handleSaveConfig} />}
 
       {/* Header */}
-      <header className="min-h-[85vh] flex items-center justify-center relative z-30 animate-fade-in px-6">
+      <header className="min-h-svh flex flex-col items-center justify-center gap-8 md:gap-10 relative z-30 px-6 py-10">
+        {mosaic && <MosaicHero mosaic={mosaic} />}
         <h1
-          className="text-4xl md:text-6xl lg:text-7xl text-center lowercase leading-tight"
+          className={`text-center lowercase leading-tight animate-fade-in ${mosaic ? "text-xl md:text-3xl" : "text-4xl md:text-6xl lg:text-7xl"}`}
           style={{ color: t.muted }}
         >
           once it hits the internet,

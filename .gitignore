@@ -20,6 +20,9 @@
 # generated photo thumbnails (bun run thumbs)
 /public/thumbs/
 
+# mosaic-only source photos; the built mosaic in /public/mosaic is committed instead
+/photos/
+
 # production
 /build
 

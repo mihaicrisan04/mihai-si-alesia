@@ -30,18 +30,20 @@ This is a **Next.js 16 photo gallery** (App Router, React 19, TypeScript) presen
 - **`app/components/motion.tsx`** — Reusable scroll-triggered animation primitives (FadeInUp, FadeIn, SlideIn, ScaleIn, DrawLine, TextReveal, ScrollProgress, StaggerContainer/StaggerItem). Used across most gallery pages.
 - **`app/components/PolaroidImage.tsx`** — Interactive polaroid card with click-to-zoom modal using FLIP animation, portal rendering, escape/click-outside dismissal. Supports light/dark themes.
 - **`app/components/ScatteredPile.tsx`** — Scattered photo layout using R2 quasirandom sequence for even distribution and splitmix32 PRNG for rotation/scatter. Powers the `/` page.
+- **`app/components/MosaicHero.tsx`** — Hero of `/`: one picture made of all the photos, drawn on a canvas. Tiles are slices of the pre-built mosaic image that rain down into place (click to replay). Timing constants sit at the top of the file.
 - **`app/components/PileControls.tsx`** — Interactive slider panel for tuning ScatteredPile parameters (canvas size, tightness, scatter, rotation, photo size). Hidden by default; toggle by typing "mia" on the keyboard.
 
 ### Utilities
 
 - **`app/lib/photos.ts`** — `getPhotos()` reads all images from `/public` at build time. Returns `Photo[]` with `src`, `thumb` (640px preview from `/public/thumbs`, gitignored) and `alt`. All gallery pages call this.
+- **`app/lib/mosaic.ts`** — `getMosaic()` reads the grid size and image widths of the hero mosaic in `/public/mosaic`.
 - **`app/lib/useClickOutside.ts`** / **`app/lib/useScrollLock.ts`** — Custom hooks used by PolaroidImage modal.
 
 ### Design Pages
 
 | Route | Name | Key Pattern |
 |-------|------|-------------|
-| `/` | Scattered Prints | ScatteredPile (light theme) with hidden controls (type "mia" to toggle) |
+| `/` | Scattered Prints | MosaicHero, then ScatteredPile (light theme) with hidden controls (type "mia" to toggle) |
 | `/alt` | Analog Memory | Polaroid grid with film grain overlay |
 
 ### Path Alias
@@ -52,12 +54,15 @@ This is a **Next.js 16 photo gallery** (App Router, React 19, TypeScript) presen
 
 Next.js Image component with `images: { unoptimized: true }` (required for static export). All photos live in `/public` as pre-optimized WebP files. `scripts/generate-thumbs.ts` (runs automatically before `dev`/`build`, or via `bun run thumbs`) generates 640px WebP thumbnails into `/public/thumbs` — gallery grids render thumbs, the zoom modal loads the original on demand.
 
+`scripts/generate-mosaic.ts` (`bun run mosaic`, run by hand) builds the hero mosaic into `/public/mosaic` at three widths (the hero loads the smallest that covers the screen): it matches every grid cell of the `TARGET` picture to the closest photo and tints it toward the cell colour. Tiles come from the gallery photos in `/public` plus everything under `/photos` (any depth), which is mosaic-only, gitignored and never shown in the gallery. Because `/photos` only exists locally, `/public/mosaic` is committed and builds never regenerate it. `TARGET`, grid density (`COLS`) and tint strength are constants at the top of the script.
+
 ### Adding Photos
 
 1. Drop the new JPG/PNG files into `/public`.
 2. `bun run optimize` converts them to WebP (max 2000px, quality 82) and deletes the originals.
 3. `bun run build` regenerates thumbnails and picks up the new photos automatically.
-4. Push to `main` — Vercel deploys production from it.
+4. `bun run mosaic` rebuilds the hero mosaic with the new photos; commit `/public/mosaic`. Mosaic-only photos go in `/photos` instead of `/public`.
+5. Push to `main` — Vercel deploys production from it.
 
 ### Indexing
 
