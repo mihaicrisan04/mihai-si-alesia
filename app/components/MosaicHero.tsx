@@ -10,11 +10,13 @@ import type { Mosaic } from "@/app/lib/mosaic";
 // go from a ring around the picture and spiral inward, like a funnel.
 
 const SHADOW_ALPHA = 0.16;
+const SHADOW_COLOR = "#3a2c22";
 /** Last part of the fall, in which a photo snaps from beside its cell into it */
 const SNAP_SPAN = 0.15;
 /** Twist of a photo that hangs one cell off its place, in radians */
 const SNAP_TWIST = 0.3;
 const MAX_PIXEL_RATIO = 2;
+const DETAIL_CHUNK_CELLS = 20;
 
 interface Drop {
   col: number;
@@ -60,50 +62,81 @@ function pickSource(sources: Mosaic["sources"], devicePixels: number) {
   return sources.find((source) => source.width >= devicePixels) ?? sources[sources.length - 1];
 }
 
-/** Runs the falling-photos animation on `canvas`, landing the picture over `box`. Returns its cleanup. */
+/**
+ * Runs the falling-photos animation. Photos in the air are drawn on `air`; once one lands it is
+ * painted onto `picture`, which fills `box`. Returns its cleanup.
+ */
 function startMosaic(
-  canvas: HTMLCanvasElement,
+  air: HTMLCanvasElement,
+  picture: HTMLCanvasElement,
   box: HTMLElement,
   mosaic: Mosaic,
   params: MosaicParams,
   animate: boolean,
 ) {
   const { cols, rows } = mosaic;
-  const ctx = canvas.getContext("2d")!;
-  const landed = document.createElement("canvas");
-  const landedCtx = landed.getContext("2d")!;
+  const ctx = air.getContext("2d")!;
+  const pictureCtx = picture.getContext("2d")!;
   const image = new Image();
+  // Photos in the air are magnified, so they are cut from the most detailed mosaic. Browsers draw
+  // from a very large image slowly, so it is split into bitmaps of DETAIL_CHUNK_CELLS cells a side.
+  const detailImage = new Image();
+  let detailChunks: ImageBitmap[] | null = null;
+  let detailReady = false;
+  let stopped = false;
   const drops = animate ? scheduleDrops(cols, rows, params) : [];
   const hasLanded = new Uint8Array(drops.length);
-  let firstFalling = 0;
+  let firstUnsettled = 0;
   let startedAt = 0;
   let frame = 0;
   let measuredLayout = "";
-  // The picture's rectangle on the canvas, in device pixels
-  const picture = { x: 0, y: 0, width: 0, height: 0 };
-  // The area the release ring is sized to, in device pixels; the canvas itself runs on below it
+  // Where the picture lies under the air canvas, in that canvas's pixels
+  const floor = { x: 0, y: 0, width: 0, height: 0 };
+  // The area the release ring is sized to, in air canvas pixels; the canvas itself runs on below it
   const stage = { width: 0, height: 0 };
 
-  const cellLeft = (col: number) => Math.round((col * picture.width) / cols);
-  const cellTop = (row: number) => Math.round((row * picture.height) / rows);
-  const cellSize = () => picture.width / cols;
+  const cellSize = () => floor.width / cols;
+  const isRunning = () => firstUnsettled < drops.length;
+  const settleOf = (drop: Drop, elapsed: number) => (elapsed - drop.startsAt - drop.fallMs) / params.settleMs;
+  const hasSettled = (drop: Drop, elapsed: number) => params.settleFlash <= 0 || settleOf(drop, elapsed) >= 1;
 
-  const drawPhoto = (target: CanvasRenderingContext2D, drop: Drop, x: number, y: number, width: number, height: number) => {
-    const sourceSize = image.naturalWidth / cols;
-    target.drawImage(image, drop.col * sourceSize, drop.row * sourceSize, sourceSize, sourceSize, x, y, width, height);
+  const drawPhoto = (
+    target: CanvasRenderingContext2D,
+    source: HTMLImageElement,
+    drop: Drop,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ) => {
+    const sourceSize = source.width / cols;
+    target.drawImage(source, drop.col * sourceSize, drop.row * sourceSize, sourceSize, sourceSize, x, y, width, height);
   };
 
-  const drawLanded = (target: CanvasRenderingContext2D, drop: Drop, originX: number, originY: number) => {
-    const x = cellLeft(drop.col);
-    const y = cellTop(drop.row);
-    drawPhoto(target, drop, originX + x, originY + y, cellLeft(drop.col + 1) - x, cellTop(drop.row + 1) - y);
+  const drawDetail = (drop: Drop, x: number, y: number, size: number) => {
+    if (!detailChunks) return drawPhoto(ctx, image, drop, x, y, size, size);
+    const chunksAcross = Math.ceil(cols / DETAIL_CHUNK_CELLS);
+    const chunk = detailChunks[Math.floor(drop.row / DETAIL_CHUNK_CELLS) * chunksAcross + Math.floor(drop.col / DETAIL_CHUNK_CELLS)];
+    const sourceSize = detailImage.naturalWidth / cols;
+    const sourceX = (drop.col % DETAIL_CHUNK_CELLS) * sourceSize;
+    const sourceY = (drop.row % DETAIL_CHUNK_CELLS) * sourceSize;
+    ctx.drawImage(chunk, sourceX, sourceY, sourceSize, sourceSize, x, y, size, size);
   };
 
-  const drawShadow = (restX: number, restY: number, alpha: number) => {
+  /** Cell edges are rounded to whole pixels so neighbours leave no seam */
+  const drawLanded = (drop: Drop) => {
+    const left = Math.round((drop.col * picture.width) / cols);
+    const top = Math.round((drop.row * picture.height) / rows);
+    const right = Math.round(((drop.col + 1) * picture.width) / cols);
+    const bottom = Math.round(((drop.row + 1) * picture.height) / rows);
+    drawPhoto(pictureCtx, image, drop, left, top, right - left, bottom - top);
+  };
+
+  const fillCell = (drop: Drop, color: string, alpha: number) => {
     const size = cellSize();
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = "#3a2c22";
-    ctx.fillRect(restX - size / 2, restY - size / 2, size, size);
+    ctx.fillStyle = color;
+    ctx.fillRect(floor.x + drop.col * size, floor.y + drop.row * size, size, size);
     ctx.globalAlpha = 1;
   };
 
@@ -114,7 +147,7 @@ function startMosaic(
     const sin = Math.sin(angle) * scale;
     ctx.globalAlpha = alpha;
     ctx.setTransform(cos, sin, -sin, cos, x, y);
-    drawPhoto(ctx, drop, -size / 2, -size / 2, size, size);
+    drawDetail(drop, -size / 2, -size / 2, size);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
   };
@@ -123,10 +156,10 @@ function startMosaic(
     const height = params.releaseHeight * (1 - progress * progress);
     const scale = 1 / (1 - height);
     const size = cellSize();
-    const restX = picture.x + (drop.col + 0.5) * size;
-    const restY = picture.y + (drop.row + 0.5) * size;
-    const centreX = picture.x + picture.width / 2;
-    const centreY = picture.y + picture.height / 2;
+    const restX = floor.x + (drop.col + 0.5) * size;
+    const restY = floor.y + (drop.row + 0.5) * size;
+    const centreX = floor.x + floor.width / 2;
+    const centreY = floor.y + floor.height / 2;
     // The cell keeps its direction from the centre but is pushed out onto the release ring
     const outX = (drop.col + 0.5) / cols - 0.5;
     const outY = (drop.row + 0.5) / rows - 0.5;
@@ -148,118 +181,145 @@ function startMosaic(
       centreY + funnelX * Math.sin(swirl) + funnelY * Math.cos(swirl) +
       (drop.driftY * height + drop.hangY * hang) * size;
 
-    drawShadow(restX, restY, SHADOW_ALPHA * progress);
+    fillCell(drop, SHADOW_COLOR, SHADOW_ALPHA * progress);
+    // Many photos start outside the screen; a rotated square never reaches past its half diagonal
+    const reach = size * scale * Math.SQRT1_2;
+    if (x + reach < 0 || x - reach > air.width || y + reach < 0 || y - reach > air.height) return;
     const angle = drop.tilt * height + drop.hangTwist * hang * SNAP_TWIST;
     drawLifted(drop, x, y, scale, angle, Math.min(1, progress / 0.2));
   };
 
-  /** A landed photo catches the light for a moment, then fades to its own colours */
-  const drawSettling = (drop: Drop, settle: number) => {
-    const x = cellLeft(drop.col);
-    const y = cellTop(drop.row);
-    drawLanded(ctx, drop, picture.x, picture.y);
-    ctx.globalAlpha = params.settleFlash * (1 - settle) ** 2;
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(picture.x + x, picture.y + y, cellLeft(drop.col + 1) - x, cellTop(drop.row + 1) - y);
-    ctx.globalAlpha = 1;
+  /** Photos still falling below the stage dissolve toward the bottom of the canvas */
+  const fadeOutBelowStage = () => {
+    const fade = ctx.createLinearGradient(0, stage.height, 0, air.height);
+    fade.addColorStop(0, "rgba(0, 0, 0, 0)");
+    fade.addColorStop(1, "#000");
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, stage.height, air.width, air.height - stage.height);
+    ctx.globalCompositeOperation = "source-over";
   };
-
-  const drawFinished = () => ctx.drawImage(image, picture.x, picture.y, picture.width, picture.height);
-  const isFalling = () => firstFalling < drops.length;
 
   const draw = (now: number) => {
     const elapsed = now - startedAt;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, air.width, air.height);
+    while (isRunning() && hasLanded[firstUnsettled] && hasSettled(drops[firstUnsettled], elapsed)) firstUnsettled++;
 
-    while (isFalling() && hasLanded[firstFalling]) firstFalling++;
-    if (isFalling()) ctx.drawImage(landed, picture.x, picture.y);
-    else drawFinished();
-
-    for (let i = firstFalling; i < drops.length && drops[i].startsAt <= elapsed; i++) {
-      if (hasLanded[i]) continue;
+    for (let i = firstUnsettled; i < drops.length && drops[i].startsAt <= elapsed; i++) {
       const drop = drops[i];
       const progress = (elapsed - drop.startsAt) / drop.fallMs;
       if (progress < 1) {
         drawFalling(drop, progress);
         continue;
       }
-      const settle = (elapsed - drop.startsAt - drop.fallMs) / params.settleMs;
-      if (params.settleFlash > 0 && settle < 1) {
-        drawSettling(drop, settle);
-        continue;
+      if (!hasLanded[i]) {
+        hasLanded[i] = 1;
+        drawLanded(drop);
       }
-      hasLanded[i] = 1;
-      drawLanded(landedCtx, drop, 0, 0);
-      drawLanded(ctx, drop, picture.x, picture.y);
+      // A landed photo catches the light for a moment, then fades to its own colours
+      if (!hasSettled(drop, elapsed)) fillCell(drop, "#fff", params.settleFlash * (1 - settleOf(drop, elapsed)) ** 2);
     }
+    fadeOutBelowStage();
   };
 
   const render = (now: number) => {
     draw(now);
-    if (isFalling()) frame = requestAnimationFrame(render);
+    if (isRunning()) frame = requestAnimationFrame(render);
+  };
+
+  const drawPicture = () => {
+    if (!isRunning()) return pictureCtx.drawImage(image, 0, 0, picture.width, picture.height);
+    drops.forEach((drop, i) => {
+      if (hasLanded[i]) drawLanded(drop);
+    });
   };
 
   const measure = () => {
-    const ratio = pixelRatio();
-    const canvasRect = canvas.getBoundingClientRect();
+    const airRatio = pixelRatio();
+    const airRect = air.getBoundingClientRect();
     const boxRect = box.getBoundingClientRect();
-    const stageRect = (canvas.offsetParent ?? canvas).getBoundingClientRect();
+    const stageRect = (air.offsetParent ?? air).getBoundingClientRect();
     // Phones fire resize when the address bar hides, without anything here moving
-    const layout = [canvasRect.width, canvasRect.height, boxRect.left - canvasRect.left, boxRect.top - canvasRect.top, boxRect.width, ratio].join();
+    const layout = [airRect.width, airRect.height, boxRect.left - airRect.left, boxRect.top - airRect.top, boxRect.width].join();
     if (layout === measuredLayout) return;
     measuredLayout = layout;
 
-    canvas.width = Math.round(canvasRect.width * ratio);
-    canvas.height = Math.round(canvasRect.height * ratio);
-    stage.width = stageRect.width * ratio;
-    stage.height = stageRect.height * ratio;
-    picture.x = Math.round((boxRect.left - canvasRect.left) * ratio);
-    picture.y = Math.round((boxRect.top - canvasRect.top) * ratio);
-    landed.width = picture.width = Math.round(boxRect.width * ratio);
-    landed.height = picture.height = Math.round(boxRect.height * ratio);
+    air.width = Math.round(airRect.width * airRatio);
+    air.height = Math.round(airRect.height * airRatio);
+    stage.width = stageRect.width * airRatio;
+    stage.height = stageRect.height * airRatio;
+    floor.x = (boxRect.left - airRect.left) * airRatio;
+    floor.y = (boxRect.top - airRect.top) * airRatio;
+    floor.width = boxRect.width * airRatio;
+    floor.height = boxRect.height * airRatio;
+    picture.width = Math.round(boxRect.width * pixelRatio());
+    picture.height = Math.round(boxRect.height * pixelRatio());
 
-    if (!isFalling()) return drawFinished();
-    drops.forEach((drop, i) => {
-      if (hasLanded[i]) drawLanded(landedCtx, drop, 0, 0);
-    });
-    // Resizing wiped the canvas; repaint now instead of showing an empty frame
-    draw(performance.now());
+    // Resizing wiped both canvases; repaint now instead of showing an empty frame
+    drawPicture();
+    if (isRunning()) draw(performance.now());
   };
 
   // The box moves when the window changes even if its own size doesn't
   const resize = new ResizeObserver(measure);
-  image.onload = () => {
+  const start = () => {
+    if (stopped || !image.complete || (animate && !detailReady)) return;
     startedAt = performance.now();
     resize.observe(box);
     window.addEventListener("resize", measure);
-    if (isFalling()) frame = requestAnimationFrame(render);
+    if (isRunning()) frame = requestAnimationFrame(render);
   };
+  const cutDetailChunks = () => {
+    const sourceSize = detailImage.naturalWidth / cols;
+    const cuts: Promise<ImageBitmap>[] = [];
+    for (let row = 0; row < rows; row += DETAIL_CHUNK_CELLS) {
+      for (let col = 0; col < cols; col += DETAIL_CHUNK_CELLS) {
+        const width = Math.min(DETAIL_CHUNK_CELLS, cols - col) * sourceSize;
+        const height = Math.min(DETAIL_CHUNK_CELLS, rows - row) * sourceSize;
+        cuts.push(createImageBitmap(detailImage, col * sourceSize, row * sourceSize, width, height));
+      }
+    }
+    return Promise.all(cuts);
+  };
+  const detailLoaded = (chunks: ImageBitmap[] | null) => {
+    if (stopped) return chunks?.forEach((chunk) => chunk.close());
+    detailChunks = chunks;
+    detailReady = true;
+    start();
+  };
+  image.onload = start;
+  // Without the detailed mosaic the photos fall from the picture's own image
+  detailImage.onload = () => cutDetailChunks().then(detailLoaded, () => detailLoaded(null));
+  detailImage.onerror = () => detailLoaded(null);
   image.src = pickSource(mosaic.sources, box.getBoundingClientRect().width * pixelRatio()).src;
+  if (animate) detailImage.src = mosaic.sources[mosaic.sources.length - 1].src;
 
   return () => {
     cancelAnimationFrame(frame);
     resize.disconnect();
     window.removeEventListener("resize", measure);
-    image.onload = null;
-    // Frees the cache now; Safari is slow to reclaim canvases
-    landed.width = 0;
+    stopped = true;
+    image.onload = detailImage.onload = detailImage.onerror = null;
+    detailChunks?.forEach((chunk) => chunk.close());
   };
 }
 
 /**
- * Renders a canvas over its nearest positioned ancestor, so photos can fall in from outside the picture.
- * The canvas runs on below that ancestor and fades out, so scrolling mid-fall shows no hard edge.
+ * The picture sits in the button; photos in the air are drawn on a second canvas over the nearest
+ * positioned ancestor, so they can fall in from outside the picture. That canvas runs on below the
+ * ancestor, where photos fade out, so scrolling mid-fall shows no hard edge.
  */
 export function MosaicHero({ mosaic, showControls = false }: { mosaic: Mosaic; showControls?: boolean }) {
   const boxRef = useRef<HTMLButtonElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pictureRef = useRef<HTMLCanvasElement>(null);
+  const airRef = useRef<HTMLCanvasElement>(null);
   const reducedMotion = useReducedMotion();
   const [replay, setReplay] = useState(0);
   const [params, setParams] = useState<MosaicParams>(defaultMosaicParams);
 
   useEffect(() => {
-    if (!boxRef.current || !canvasRef.current) return;
-    return startMosaic(canvasRef.current, boxRef.current, mosaic, params, !reducedMotion);
+    if (!boxRef.current || !pictureRef.current || !airRef.current) return;
+    return startMosaic(airRef.current, pictureRef.current, boxRef.current, mosaic, params, !reducedMotion);
   }, [mosaic, params, reducedMotion, replay]);
 
   return (
@@ -269,13 +329,15 @@ export function MosaicHero({ mosaic, showControls = false }: { mosaic: Mosaic; s
         type="button"
         aria-label="Mihai & Alesia, a picture made of all our pictures. Press to replay."
         onClick={() => setReplay((n) => n + 1)}
-        className="block cursor-pointer"
+        className="relative block cursor-pointer"
         style={{
           aspectRatio: `${mosaic.cols} / ${mosaic.rows}`,
           width: `min(100%, calc(70svh * ${mosaic.cols / mosaic.rows}))`,
         }}
-      />
-      <canvas ref={canvasRef} className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[calc(100%+30svh)] w-full [mask-image:linear-gradient(to_bottom,#000_calc(100%-30svh),transparent)]" />
+      >
+        <canvas ref={pictureRef} className="absolute inset-0 h-full w-full" />
+      </button>
+      <canvas ref={airRef} className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[calc(100%+30svh)] w-full" />
       {showControls && (
         <MosaicControls values={params} onChange={setParams} onReplay={() => setReplay((n) => n + 1)} />
       )}

@@ -13,7 +13,7 @@ const COLS = 60;
 /** Each tile is compared to its cell on a SIG x SIG colour grid */
 const SIG = 4;
 /** Tile edge of each written size; the hero loads the smallest one that covers the screen */
-const TILE_SIZES = [16, 24, 32];
+const TILE_SIZES = [16, 24, 32, 64];
 /** Photos are decoded once at this size; must be a multiple of SIG */
 const BASE_PX = Math.max(...TILE_SIZES);
 /** How far a tile's colours are pulled toward its cell (0 = untouched photo, 1 = full match) */
