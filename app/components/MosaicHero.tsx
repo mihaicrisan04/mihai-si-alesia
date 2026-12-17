@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import { MosaicControls, defaultMosaicParams, type MosaicParams } from "@/app/components/MosaicControls";
 import type { Mosaic } from "@/app/lib/mosaic";
+import { loadDetailChunks, type Cut } from "@/app/lib/detailChunks";
+import { startPool } from "@/app/lib/pool";
 
 // The screen is the floor: every photo starts up near the viewer's eye and
 // falls away from them along z until it lies flat in its cell. Photos are let
@@ -17,6 +19,10 @@ const SNAP_SPAN = 0.15;
 const SNAP_TWIST = 0.3;
 const MAX_PIXEL_RATIO = 2;
 const DETAIL_CHUNK_CELLS = 20;
+/** A load quicker than this shows no pool at all */
+const POOL_DELAY_MS = 350;
+/** Bitmaps that have had their first, slow draw */
+const warmChunks = new WeakSet<ImageBitmap>();
 
 interface Drop {
   col: number;
@@ -64,11 +70,13 @@ function pickSource(sources: Mosaic["sources"], devicePixels: number) {
 
 /**
  * Runs the falling-photos animation. Photos in the air are drawn on `air`; once one lands it is
- * painted onto `picture`, which fills `box`. Returns its cleanup.
+ * painted onto `picture`, which fills `box`. While the images load, `pool` plays behind
+ * everything and fades away as the photos start to fall. Returns its cleanup.
  */
 function startMosaic(
   air: HTMLCanvasElement,
   picture: HTMLCanvasElement,
+  pool: HTMLCanvasElement,
   box: HTMLElement,
   mosaic: Mosaic,
   params: MosaicParams,
@@ -80,9 +88,12 @@ function startMosaic(
   const image = new Image();
   // Photos in the air are magnified, so they are cut from the most detailed mosaic. Browsers draw
   // from a very large image slowly, so it is split into bitmaps of DETAIL_CHUNK_CELLS cells a side.
-  const detailImage = new Image();
+  const detail = mosaic.sources[mosaic.sources.length - 1];
+  const detailCellSize = detail.width / cols;
+  const detailDownload = new AbortController();
   let detailChunks: ImageBitmap[] | null = null;
   let detailReady = false;
+  let pictureLoaded = false;
   let stopped = false;
   const drops = animate ? scheduleDrops(cols, rows, params) : [];
   const hasLanded = new Uint8Array(drops.length);
@@ -117,10 +128,9 @@ function startMosaic(
     if (!detailChunks) return drawPhoto(ctx, image, drop, x, y, size, size);
     const chunksAcross = Math.ceil(cols / DETAIL_CHUNK_CELLS);
     const chunk = detailChunks[Math.floor(drop.row / DETAIL_CHUNK_CELLS) * chunksAcross + Math.floor(drop.col / DETAIL_CHUNK_CELLS)];
-    const sourceSize = detailImage.naturalWidth / cols;
-    const sourceX = (drop.col % DETAIL_CHUNK_CELLS) * sourceSize;
-    const sourceY = (drop.row % DETAIL_CHUNK_CELLS) * sourceSize;
-    ctx.drawImage(chunk, sourceX, sourceY, sourceSize, sourceSize, x, y, size, size);
+    const sourceX = (drop.col % DETAIL_CHUNK_CELLS) * detailCellSize;
+    const sourceY = (drop.row % DETAIL_CHUNK_CELLS) * detailCellSize;
+    ctx.drawImage(chunk, sourceX, sourceY, detailCellSize, detailCellSize, x, y, size, size);
   };
 
   /** Cell edges are rounded to whole pixels so neighbours leave no seam */
@@ -241,7 +251,7 @@ function startMosaic(
     const stageRect = (air.offsetParent ?? air).getBoundingClientRect();
     // Phones fire resize when the address bar hides, without anything here moving
     const layout = [airRect.width, airRect.height, boxRect.left - airRect.left, boxRect.top - airRect.top, boxRect.width].join();
-    if (layout === measuredLayout) return;
+    if (layout === measuredLayout || !pictureLoaded) return;
     measuredLayout = layout;
 
     air.width = Math.round(airRect.width * airRatio);
@@ -257,50 +267,76 @@ function startMosaic(
 
     // Resizing wiped both canvases; repaint now instead of showing an empty frame
     drawPicture();
-    if (isRunning()) draw(performance.now());
+    if (startedAt && isRunning()) draw(performance.now());
   };
 
   // The box moves when the window changes even if its own size doesn't
   const resize = new ResizeObserver(measure);
   const start = () => {
-    if (stopped || !image.complete || (animate && !detailReady)) return;
+    if (stopped || !pictureLoaded || (animate && !detailReady)) return;
+    clearTimeout(poolTimer);
+    loadingPool?.fadeOut();
     startedAt = performance.now();
-    resize.observe(box);
-    window.addEventListener("resize", measure);
+    drawPicture();
     if (isRunning()) frame = requestAnimationFrame(render);
   };
-  const cutDetailChunks = () => {
-    const sourceSize = detailImage.naturalWidth / cols;
-    const cuts: Promise<ImageBitmap>[] = [];
+  const detailCuts = () => {
+    const cuts: Cut[] = [];
     for (let row = 0; row < rows; row += DETAIL_CHUNK_CELLS) {
       for (let col = 0; col < cols; col += DETAIL_CHUNK_CELLS) {
-        const width = Math.min(DETAIL_CHUNK_CELLS, cols - col) * sourceSize;
-        const height = Math.min(DETAIL_CHUNK_CELLS, rows - row) * sourceSize;
-        cuts.push(createImageBitmap(detailImage, col * sourceSize, row * sourceSize, width, height));
+        const width = Math.min(DETAIL_CHUNK_CELLS, cols - col) * detailCellSize;
+        const height = Math.min(DETAIL_CHUNK_CELLS, rows - row) * detailCellSize;
+        cuts.push({ x: col * detailCellSize, y: row * detailCellSize, width, height });
       }
     }
-    return Promise.all(cuts);
+    return cuts;
+  };
+  /** A bitmap's first draw is slow, so each gets one tiny draw in a frame of its own beforehand */
+  const warmUp = (chunks: ImageBitmap[], whenWarm: () => void) => {
+    let next = 0;
+    const warmNext = () => {
+      if (stopped) return;
+      while (next < chunks.length && warmChunks.has(chunks[next])) next++;
+      if (next === chunks.length) return whenWarm();
+      warmChunks.add(chunks[next]);
+      ctx.drawImage(chunks[next], 0, 0, 1, 1);
+      ctx.clearRect(0, 0, 1, 1);
+      frame = requestAnimationFrame(warmNext);
+    };
+    warmNext();
   };
   const detailLoaded = (chunks: ImageBitmap[] | null) => {
-    if (stopped) return chunks?.forEach((chunk) => chunk.close());
+    if (stopped) return;
     detailChunks = chunks;
-    detailReady = true;
-    start();
+    warmUp(chunks ?? [], () => {
+      detailReady = true;
+      start();
+    });
   };
-  image.onload = start;
-  // Without the detailed mosaic the photos fall from the picture's own image
-  detailImage.onload = () => cutDetailChunks().then(detailLoaded, () => detailLoaded(null));
-  detailImage.onerror = () => detailLoaded(null);
+  let loadingPool: ReturnType<typeof startPool> | null = null;
+  const poolTimer = animate
+    ? window.setTimeout(() => (loadingPool = startPool(pool)), POOL_DELAY_MS)
+    : undefined;
   image.src = pickSource(mosaic.sources, box.getBoundingClientRect().width * pixelRatio()).src;
-  if (animate) detailImage.src = mosaic.sources[mosaic.sources.length - 1].src;
+  image.decode().then(() => {
+    pictureLoaded = true;
+    measure();
+    start();
+  }, () => {});
+  // Sizing the canvases now keeps that work out of the moment the photos start to fall
+  resize.observe(box);
+  window.addEventListener("resize", measure);
+  // Without the detailed mosaic the photos fall from the picture's own image
+  if (animate) loadDetailChunks(detail.src, detailCuts(), detailDownload.signal).then(detailLoaded, () => detailLoaded(null));
 
   return () => {
     cancelAnimationFrame(frame);
     resize.disconnect();
     window.removeEventListener("resize", measure);
     stopped = true;
-    image.onload = detailImage.onload = detailImage.onerror = null;
-    detailChunks?.forEach((chunk) => chunk.close());
+    clearTimeout(poolTimer);
+    loadingPool?.stop();
+    detailDownload.abort();
   };
 }
 
@@ -312,18 +348,23 @@ function startMosaic(
 export function MosaicHero({ mosaic, showControls = false }: { mosaic: Mosaic; showControls?: boolean }) {
   const boxRef = useRef<HTMLButtonElement>(null);
   const pictureRef = useRef<HTMLCanvasElement>(null);
+  const poolRef = useRef<HTMLCanvasElement>(null);
   const airRef = useRef<HTMLCanvasElement>(null);
   const reducedMotion = useReducedMotion();
   const [replay, setReplay] = useState(0);
   const [params, setParams] = useState<MosaicParams>(defaultMosaicParams);
 
   useEffect(() => {
-    if (!boxRef.current || !pictureRef.current || !airRef.current) return;
-    return startMosaic(airRef.current, pictureRef.current, boxRef.current, mosaic, params, !reducedMotion);
+    if (!boxRef.current || !pictureRef.current || !poolRef.current || !airRef.current) return;
+    return startMosaic(airRef.current, pictureRef.current, poolRef.current, boxRef.current, mosaic, params, !reducedMotion);
   }, [mosaic, params, reducedMotion, replay]);
+
+  const detailSrc = mosaic.sources[mosaic.sources.length - 1].src;
 
   return (
     <>
+      {/* Starts the largest download with the page instead of after hydration */}
+      <link rel="preload" as="fetch" crossOrigin="anonymous" href={detailSrc} media="(prefers-reduced-motion: no-preference)" />
       <button
         ref={boxRef}
         type="button"
@@ -337,6 +378,10 @@ export function MosaicHero({ mosaic, showControls = false }: { mosaic: Mosaic; s
       >
         <canvas ref={pictureRef} className="absolute inset-0 h-full w-full" />
       </button>
+      <canvas
+        ref={poolRef}
+        className="pointer-events-none absolute inset-0 -z-10 h-full w-full opacity-0 transition-opacity duration-1000 ease-in-out"
+      />
       <canvas ref={airRef} className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[calc(100%+30svh)] w-full" />
       {showControls && (
         <MosaicControls values={params} onChange={setParams} onReplay={() => setReplay((n) => n + 1)} />
